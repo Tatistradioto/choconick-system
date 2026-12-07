@@ -7,10 +7,13 @@ export interface Profile {
   phone: string | null;
   email: string | null;
   address: string | null;
+  city: string | null;
   cnpj: string | null;
   logo_url: string | null;
   pix_key: string | null;
+  contract_template: string | null;
   created_at: string;
+  updated_at: string;
 }
 
 export type IngredientCategory = 'frutas' | 'chocolate' | 'descartaveis' | 'outros';
@@ -43,7 +46,14 @@ export interface Client {
   created_at: string;
 }
 
-export type EventStatus = 'orcamento' | 'contrato_gerado' | 'realizado' | 'cancelado';
+export type EventStatus =
+  | 'orcamento'
+  | 'contrato_enviado'
+  | 'contrato_gerado'
+  | 'aguardando_entrada'
+  | 'confirmado'
+  | 'realizado'
+  | 'cancelado';
 
 export interface Event {
   id: string;
@@ -56,6 +66,7 @@ export interface Event {
   distance_km: number;
   guests_count: number;
   status: EventStatus;
+  status_flow: string | null;
   ingredients_cost: number | null;
   transport_cost: number | null;
   fixed_cost: number | null;
@@ -65,17 +76,64 @@ export interface Event {
   price_per_person: number | null;
   payment_entry: number | null;
   payment_rest: number | null;
+  entry_percent: number | null;
+  entry_payment_method: string | null;
+  // Datas planejadas no orçamento
   payment_entry_date: string | null;
   payment_rest_date: string | null;
+  // Datas reais de recebimento
+  entry_paid_date: string | null;
+  rest_paid_date: string | null;
   entry_paid: boolean;
   rest_paid: boolean;
+  rest_paid_partial: number | null;
   notes: string | null;
+  internal_notes: string | null;
+  mesa_tamanho: string | null;
   budget_number: string | null;
   contract_number: string | null;
   calculator_snapshot: import("@/lib/generateContractPdf").ContractCalculatorSnapshot | null;
-  entry_percent: number | null;
   created_at: string;
   updated_at: string;
+}
+
+export type EventPaymentType = 'entrada' | 'restante' | 'adiantamento';
+
+/** Lançamento financeiro de um evento (entrada ou parcela do restante). */
+export interface EventPayment {
+  id: string;
+  event_id: string;
+  value: number;
+  payment_date: string | null;
+  payment_method: string | null;
+  type: EventPaymentType | string;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string | null;
+  event_date: string;
+  event_time: string | null;
+  color: string | null;
+  event_type: string | null;
+  bloqueia_data: boolean | null;
+  recorrencia: string | null;
+  recorrencia_grupo: string | null;
+  created_at: string;
+}
+
+export interface Feriado {
+  id: string;
+  user_id: string;
+  titulo: string;
+  data: string;
+  tipo: string | null;
+  ano: number;
+  created_at: string;
 }
 
 export interface EventItem {

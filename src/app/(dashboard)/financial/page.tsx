@@ -15,11 +15,36 @@ export default async function FinancialPage({
   const end = endOfMonth(new Date(y, m - 1));
 
   const supabase = await createClient();
-  const { data: events } = await supabase
+
+  // Eventos do mês (para receitas realizadas)
+  const { data: monthEvents } = await supabase
     .from("events")
-    .select("id, event_date, sale_price, total_cost, status, entry_paid, rest_paid, payment_entry, payment_rest")
+    .select(
+      `
+      id, event_date, sale_price, total_cost, status, entry_paid, rest_paid,
+      entry_paid_date, rest_paid_date,
+      payment_entry, payment_rest, budget_number, event_time, event_address,
+      guests_count,
+      clients:clients ( id, name, phone )
+    `,
+    )
     .gte("event_date", format(start, "yyyy-MM-dd"))
     .lte("event_date", format(end, "yyyy-MM-dd"));
+
+  // Todos eventos pendentes de pagamento (sem filtro de data)
+  const { data: pendingEvents } = await supabase
+    .from("events")
+    .select(
+      `
+      id, event_date, sale_price, total_cost, status, entry_paid, rest_paid,
+      entry_paid_date, rest_paid_date,
+      payment_entry, payment_rest, budget_number, event_time, event_address,
+      guests_count,
+      clients:clients ( id, name, phone )
+    `,
+    )
+    .in("status", ["contrato_enviado", "aguardando_entrada", "confirmado"])
+    .order("event_date", { ascending: true });
 
   const { data: expenses } = await supabase
     .from("expenses")
@@ -27,7 +52,7 @@ export default async function FinancialPage({
     .gte("date", format(start, "yyyy-MM-dd"))
     .lte("date", format(end, "yyyy-MM-dd"));
 
-  const realized = (events || []).filter((e) => e.status === "realizado");
+  const realized = (monthEvents || []).filter((e) => e.status === "realizado");
   const revenue = realized.reduce((s, e) => s + (e.sale_price ?? 0), 0);
   const costs = realized.reduce((s, e) => s + (e.total_cost ?? 0), 0);
   const expensesTotal = (expenses || []).reduce((s, e) => s + (e.amount ?? 0), 0);
@@ -50,7 +75,8 @@ export default async function FinancialPage({
         expensesTotal={expensesTotal}
         profit={profit}
         margin={margin}
-        events={events || []}
+        events={monthEvents || []}
+        pendingEvents={pendingEvents || []}
         expenses={expenses || []}
       />
     </div>

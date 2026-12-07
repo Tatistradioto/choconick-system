@@ -8,19 +8,23 @@ export type PropostaParams = {
   numeroOrcamento?: string;
   dataOrcamento?: string;
   nomeCliente?: string;
+  dataEvento?: string;
+  localEvento?: string;
 };
 
 /**
  * Texto completo da proposta comercial para copiar ou enviar por WhatsApp.
  */
 export function getPropostaText(params: PropostaParams): string {
-  const { convidados, valorTotal, valorEntrada, numeroOrcamento, dataOrcamento, nomeCliente } = params;
+  const { convidados, valorTotal, valorEntrada, numeroOrcamento, dataOrcamento, nomeCliente, dataEvento, localEvento } = params;
   const headerBlock =
-    numeroOrcamento || dataOrcamento || nomeCliente
+    numeroOrcamento || dataOrcamento || nomeCliente || dataEvento || localEvento
       ? [
           numeroOrcamento ? `📋 Orçamento: ${numeroOrcamento}` : "",
           dataOrcamento ? `📅 Data: ${dataOrcamento}` : "",
-          nomeCliente ? `👤 Cliente: ${nomeCliente}` : "",
+          nomeCliente ? `\u{1F464} Cliente: ${nomeCliente}` : "",
+          dataEvento ? `\u{1F4C5} Data do evento: ${dataEvento}` : "",
+          localEvento ? `\u{1F4CD} Local: ${localEvento}` : "",
         ]
           .filter(Boolean)
           .join("\n") + "\n\n"

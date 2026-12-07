@@ -7,6 +7,7 @@ import {
   getContratoMessage,
 } from "@/lib/whatsapp";
 import { TextModal } from "./TextModal";
+import { ListaComprasModal } from "./ListaComprasModal";
 import { COMO_FUNCIONA_TEXT } from "@/lib/comoFuncionaText";
 
 type Props = {
@@ -25,12 +26,17 @@ type Props = {
   guests: number;
   gramasFrutas: number;
   gramasChocolate: number;
+  chocolateKg: number;
+  frutas: { id: string; name: string; calculatedKg: number; percentageMix: number }[];
   distanceKm: number;
   realMargin: number;
   onSave: (andConfirm: boolean) => void;
   saving: boolean;
   clientPhone: string;
   clientName: string;
+  guestsCount: number;
+  descartaveis: { id: string; label: string; quantity: number; unit?: string; enabled: boolean }[];
+  outros: { id: string; label: string; quantity: number; unit?: string; enabled: boolean }[];
   eventId: string | null;
   eventDate?: string; // "YYYY-MM-DD" ou vazio
   numeroOrcamento?: string;
@@ -60,12 +66,17 @@ export function BudgetCalculatorRight(props: Props) {
     guests,
     gramasFrutas,
     gramasChocolate,
+    chocolateKg,
+    frutas,
+    guestsCount,
     distanceKm,
     realMargin,
     onSave,
     saving,
     clientPhone,
     clientName,
+    descartaveis,
+    outros,
     eventDate = "",
     numeroOrcamento,
     dataOrcamento,
@@ -74,6 +85,7 @@ export function BudgetCalculatorRight(props: Props) {
   const [modalPropostaOpen, setModalPropostaOpen] = useState(false);
   const [modalContratoOpen, setModalContratoOpen] = useState(false);
   const [modalComoFuncionaOpen, setModalComoFuncionaOpen] = useState(false);
+  const [showListaCompras, setShowListaCompras] = useState(false);
 
   const valorEntrada = salePrice * 0.3;
   const propostaText = getPropostaText({
@@ -188,6 +200,15 @@ export function BudgetCalculatorRight(props: Props) {
           </button>
           <button
             type="button"
+            onClick={() => setShowListaCompras(true)}
+            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg font-medium hover:opacity-90"
+            style={{ backgroundColor: "#ff6b2b22", color: "#ff6b2b", border: "1px solid #ff6b2b" }}
+          >
+            <span>🛒</span>
+            <span className="text-sm font-medium">Lista de Compras</span>
+          </button>
+          <button
+            type="button"
             onClick={() => onSave(false)}
             disabled={saving}
             className="w-full py-3 rounded-lg border-2 bg-white font-medium hover:bg-gray-50 disabled:opacity-50"
@@ -228,6 +249,20 @@ export function BudgetCalculatorRight(props: Props) {
         text={COMO_FUNCIONA_TEXT}
         copySuccessMessage="Copiado!"
         showWhatsAppButton
+      />
+
+      <ListaComprasModal
+        open={showListaCompras}
+        onClose={() => setShowListaCompras(false)}
+        clientName={clientName}
+        eventDate={eventDate || null}
+        guestsCount={guestsCount}
+        gramasFrutas={gramasFrutas}
+        frutas={frutas}
+        gramasChocolate={gramasChocolate}
+        chocolateKg={chocolateKg}
+        descartaveis={descartaveis}
+        outros={outros}
       />
     </div>
   );

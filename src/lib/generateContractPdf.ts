@@ -141,7 +141,12 @@ export function generateContractPdf(data: ContractPdfData): void {
   };
 
   // ── Extrair dados ─────────────────────────────────────────────────────────
-  const tempo    = Math.max(1, Math.round(sn?.tempoEvento ?? sn?.config?.tempoEvento ?? 4));
+  const tempoBase = Math.max(1, Math.round(sn?.tempoEvento ?? sn?.config?.tempoEvento ?? 4));
+const horaOpTemp = (sn?.opcionais ?? []).find(
+  (o: any) => o?.active && (o.id === "hora_add" || o.id === "hora-adicional" || o.name?.toLowerCase().includes("hora"))
+);
+const qtdHorasTemp = Number((horaOpTemp as any)?.qty ?? (horaOpTemp as any)?.quantidade ?? 1);
+const tempo = tempoBase + (horaOpTemp ? qtdHorasTemp || 1 : 0);
   const mesa     = Number(sn?.mesaTamanho ?? sn?.config?.mesaTamanho ?? 2.5) || 2.5;
   const epct     = sn?.entradaPercent ?? sn?.config?.entryPercent ?? 30;
   const entrada  = data.valorEntrada  || (data.valorTotal * epct / 100);
@@ -170,6 +175,9 @@ export function generateContractPdf(data: ContractPdfData): void {
     .replace(/["""'']/g, "")
     .replace(/\)+\s*$/, "")
     .trim();
+
+  const notasCruas = (data as unknown as { notes?: string | null }).notes ?? "";
+  const notas = typeof notasCruas === "string" ? notasCruas.trim() : "";
 
   const temObs = obs.length > 0;
 
@@ -500,8 +508,13 @@ export function generateContractPdf(data: ContractPdfData): void {
 
   paragrafoUnico("A CONTRATADA não trabalha com reposição de produtos durante o evento, sendo disponibilizada quantidade suficiente para atender o número de convidados informado pelo CONTRATANTE.");
 
-  // 5. OBSERVAÇÕES — só se existir na calculadora
-  if (temObs) {
+  // 5. OBSERVAÇÕES — só se existir texto de observações
+  if (notas && notas.trim()) {
+    titulo("5. DAS OBSERVAÇÕES ESPECÍFICAS DO EVENTO");
+    item("5.1.", "Condições especiais acordadas entre as partes para este evento:");
+    notas.split(/\r?\n/).filter(l => l.trim()).forEach(l => bullet(l.replace(/^[•\-]\s*/, "")));
+    y += 1;
+  } else if (temObs) {
     titulo("5. DAS OBSERVAÇÕES ESPECÍFICAS DO EVENTO");
     item("5.1.", "Condições especiais acordadas entre as partes para este evento:");
     obs.split(/\r?\n/).filter(l => l.trim()).forEach(l => bullet(l.replace(/^[•\-]\s*/, "")));

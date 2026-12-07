@@ -132,7 +132,14 @@ export function BudgetActions({
       "⚠️ O fondue é calculado para eventos com estrutura equilibrada:",
       "Entrada → Almoço/Jantar → Bebidas → Bolo",
       "Sem essa estrutura, o tempo de serviço pode reduzir para menos de 4 horas.",
-      "Não trabalhamos com reposição de produtos.",
+      "",
+      "➡️ Não trabalhamos com reposição de produtos.",
+      "As quantidades são calculadas para atender exatamente o número de convidados informado.",
+      "Após o período contratado de 4 horas, as frutas remanescentes serão entregues ao contratante.",
+      "",
+      "⚠️ Sobre o chocolate: O chocolate NÃO é entregue ao cliente ao final do evento,",
+      "pois a máquina requer uma quantidade maior do que o consumo real para manter o fluxo",
+      "contínuo da cascata. Esse excedente é operacional e não constitui sobra.",
     ].join("\n");
   }
 
@@ -205,7 +212,6 @@ export function BudgetActions({
           entry_percent: entradaPercent || null,
           calculator_snapshot: calculatorSnapshot || null,
           client_id: clientId,
-          status: "contrato_gerado",
           updated_at: new Date().toISOString(),
         }).eq("id", eventId);
       } else {

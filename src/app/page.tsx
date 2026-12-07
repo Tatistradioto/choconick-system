@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 
 export default async function HomePage() {
+  if (process.env.NEXT_PUBLIC_AUTO_LOGIN === "true") redirect("/dashboard");
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (user) redirect("/dashboard");

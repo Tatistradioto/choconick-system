@@ -1,7 +1,14 @@
 -- ChocoNick - Schema completo do banco (Supabase/PostgreSQL)
--- Execute no SQL Editor do Supabase
+-- Execute no SQL Editor do Supabase.
+--
+-- Este arquivo reflete TUDO o que o código usa hoje. Para um banco que já
+-- existe e foi criado com uma versão antiga, rode antes:
+--   supabase/migrations/20260831_consolidate_schema.sql
+-- (idempotente, só adiciona o que falta).
 
--- Usuários/empresa (vinculado ao auth.users)
+-- ============================================================
+-- profiles - dados da empresa (vinculado ao auth.users)
+-- ============================================================
 CREATE TABLE IF NOT EXISTS profiles (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   company_name TEXT,
@@ -17,13 +24,17 @@ CREATE TABLE IF NOT EXISTS profiles (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- RLS: usuário só acessa seu próprio profile
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users can view own profile" ON profiles;
+DROP POLICY IF EXISTS "Users can update own profile" ON profiles;
+DROP POLICY IF EXISTS "Users can insert own profile" ON profiles;
 CREATE POLICY "Users can view own profile" ON profiles FOR SELECT USING (auth.uid() = id);
 CREATE POLICY "Users can update own profile" ON profiles FOR UPDATE USING (auth.uid() = id);
 CREATE POLICY "Users can insert own profile" ON profiles FOR INSERT WITH CHECK (auth.uid() = id);
 
--- Ingredientes / matéria-prima
+-- ============================================================
+-- ingredients - matéria-prima
+-- ============================================================
 CREATE TABLE IF NOT EXISTS ingredients (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -39,9 +50,13 @@ CREATE TABLE IF NOT EXISTS ingredients (
 );
 
 ALTER TABLE ingredients ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Users manage own ingredients" ON ingredients FOR ALL USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Users manage own ingredients" ON ingredients;
+CREATE POLICY "Users manage own ingredients" ON ingredients
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
--- Clientes
+-- ============================================================
+-- clients
+-- ============================================================
 CREATE TABLE IF NOT EXISTS clients (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -49,6 +64,7 @@ CREATE TABLE IF NOT EXISTS clients (
   phone TEXT,
   email TEXT,
   cpf TEXT,
+  cpf_cnpj TEXT,
   address TEXT,
   city TEXT,
   notes TEXT,
@@ -56,9 +72,13 @@ CREATE TABLE IF NOT EXISTS clients (
 );
 
 ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Users manage own clients" ON clients FOR ALL USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Users manage own clients" ON clients;
+CREATE POLICY "Users manage own clients" ON clients
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
--- Eventos / Orçamentos
+-- ============================================================
+-- events - orçamentos / eventos
+-- ============================================================
 CREATE TABLE IF NOT EXISTS events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -70,6 +90,7 @@ CREATE TABLE IF NOT EXISTS events (
   distance_km DECIMAL(8,2) DEFAULT 0,
   guests_count INTEGER NOT NULL,
   status TEXT DEFAULT 'orcamento',
+  status_flow TEXT DEFAULT 'orcamento',
   ingredients_cost DECIMAL(10,2),
   transport_cost DECIMAL(10,2),
   fixed_cost DECIMAL(10,2),
@@ -77,23 +98,44 @@ CREATE TABLE IF NOT EXISTS events (
   profit_margin DECIMAL(5,2) DEFAULT 35,
   sale_price DECIMAL(10,2),
   price_per_person DECIMAL(10,2),
+  -- Pagamento: entrada + restante
   payment_entry DECIMAL(10,2),
   payment_rest DECIMAL(10,2),
+  entry_percent DECIMAL(5,2),
+  entry_payment_method TEXT DEFAULT 'PIX',
+  -- Datas planejadas (definidas no orçamento)
   payment_entry_date DATE,
   payment_rest_date DATE,
+  -- Datas reais de recebimento (definidas quando o pagamento entra)
+  entry_paid_date DATE,
+  rest_paid_date DATE,
   entry_paid BOOLEAN DEFAULT FALSE,
   rest_paid BOOLEAN DEFAULT FALSE,
+  rest_paid_partial DECIMAL(10,2) DEFAULT 0,
   notes TEXT,
+  internal_notes TEXT,
+  mesa_tamanho TEXT,
   budget_number TEXT,
   contract_number TEXT,
+  calculator_snapshot JSONB,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 ALTER TABLE events ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Users manage own events" ON events FOR ALL USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Users manage own events" ON events;
+CREATE POLICY "Users manage own events" ON events
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
--- Itens do evento (ingredientes usados no orçamento - snapshot de preços)
+-- Numeração ORC-/CTR- única por usuário (evita colisão ao apagar eventos)
+CREATE UNIQUE INDEX IF NOT EXISTS events_user_budget_number_uniq
+  ON events (user_id, budget_number) WHERE budget_number IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS events_user_contract_number_uniq
+  ON events (user_id, contract_number) WHERE contract_number IS NOT NULL;
+
+-- ============================================================
+-- event_items - snapshot dos ingredientes usados no orçamento
+-- ============================================================
 CREATE TABLE IF NOT EXISTS event_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id UUID REFERENCES events(id) ON DELETE CASCADE,
@@ -105,12 +147,39 @@ CREATE TABLE IF NOT EXISTS event_items (
 );
 
 ALTER TABLE event_items ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users manage event_items via events" ON event_items;
 CREATE POLICY "Users manage event_items via events" ON event_items
-  FOR ALL USING (
-    EXISTS (SELECT 1 FROM events e WHERE e.id = event_id AND e.user_id = auth.uid())
-  );
+  FOR ALL
+  USING (EXISTS (SELECT 1 FROM events e WHERE e.id = event_id AND e.user_id = auth.uid()))
+  WITH CHECK (EXISTS (SELECT 1 FROM events e WHERE e.id = event_id AND e.user_id = auth.uid()));
 
--- Custos fixos configuráveis
+-- ============================================================
+-- event_payments - pagamentos recebidos (entrada e parcelas do restante)
+-- Tabela ÚNICA e oficial de lançamentos financeiros por evento.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS event_payments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id UUID REFERENCES events(id) ON DELETE CASCADE,
+  value DECIMAL(10,2) NOT NULL,
+  payment_date DATE,
+  payment_method TEXT DEFAULT 'PIX',
+  type TEXT DEFAULT 'restante', -- 'entrada' | 'restante' | 'adiantamento'
+  notes TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE event_payments ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users manage event_payments via events" ON event_payments;
+CREATE POLICY "Users manage event_payments via events" ON event_payments
+  FOR ALL
+  USING (EXISTS (SELECT 1 FROM events e WHERE e.id = event_id AND e.user_id = auth.uid()))
+  WITH CHECK (EXISTS (SELECT 1 FROM events e WHERE e.id = event_id AND e.user_id = auth.uid()));
+
+CREATE INDEX IF NOT EXISTS event_payments_event_id_idx ON event_payments (event_id);
+
+-- ============================================================
+-- fixed_costs - custos fixos configuráveis
+-- ============================================================
 CREATE TABLE IF NOT EXISTS fixed_costs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -121,9 +190,13 @@ CREATE TABLE IF NOT EXISTS fixed_costs (
 );
 
 ALTER TABLE fixed_costs ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Users manage own fixed_costs" ON fixed_costs FOR ALL USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Users manage own fixed_costs" ON fixed_costs;
+CREATE POLICY "Users manage own fixed_costs" ON fixed_costs
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
--- Configurações da empresa (km, margem padrão, etc.)
+-- ============================================================
+-- settings - configurações da empresa
+-- ============================================================
 CREATE TABLE IF NOT EXISTS settings (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -138,9 +211,13 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 
 ALTER TABLE settings ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Users manage own settings" ON settings FOR ALL USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Users manage own settings" ON settings;
+CREATE POLICY "Users manage own settings" ON settings
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
--- Contratos gerados
+-- ============================================================
+-- contracts - contratos gerados
+-- ============================================================
 CREATE TABLE IF NOT EXISTS contracts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id UUID REFERENCES events(id) ON DELETE CASCADE,
@@ -151,12 +228,15 @@ CREATE TABLE IF NOT EXISTS contracts (
 );
 
 ALTER TABLE contracts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users manage contracts via events" ON contracts;
 CREATE POLICY "Users manage contracts via events" ON contracts
-  FOR ALL USING (
-    EXISTS (SELECT 1 FROM events e WHERE e.id = event_id AND e.user_id = auth.uid())
-  );
+  FOR ALL
+  USING (EXISTS (SELECT 1 FROM events e WHERE e.id = event_id AND e.user_id = auth.uid()))
+  WITH CHECK (EXISTS (SELECT 1 FROM events e WHERE e.id = event_id AND e.user_id = auth.uid()));
 
--- Despesas avulsas
+-- ============================================================
+-- expenses - despesas avulsas
+-- ============================================================
 CREATE TABLE IF NOT EXISTS expenses (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -169,9 +249,56 @@ CREATE TABLE IF NOT EXISTS expenses (
 );
 
 ALTER TABLE expenses ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Users manage own expenses" ON expenses FOR ALL USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Users manage own expenses" ON expenses;
+CREATE POLICY "Users manage own expenses" ON expenses
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
--- Sequências para número de orçamento e contrato por ano
+-- ============================================================
+-- calendar_events - eventos avulsos / bloqueios na agenda
+-- ============================================================
+CREATE TABLE IF NOT EXISTS calendar_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT,
+  event_date DATE NOT NULL,
+  event_time TIME,
+  color TEXT DEFAULT '#6366f1',
+  event_type TEXT DEFAULT 'evento',
+  bloqueia_data BOOLEAN DEFAULT FALSE,
+  recorrencia TEXT DEFAULT 'nunca',
+  recorrencia_grupo UUID DEFAULT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE calendar_events ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users can manage own calendar events" ON calendar_events;
+CREATE POLICY "Users can manage own calendar events" ON calendar_events
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+-- ============================================================
+-- feriados - feriados sincronizados por ano (nacionais + Goiás)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS feriados (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+  titulo TEXT NOT NULL,
+  data DATE NOT NULL,
+  tipo TEXT DEFAULT 'nacional',
+  ano INTEGER NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE feriados ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Users manage own feriados" ON feriados;
+CREATE POLICY "Users manage own feriados" ON feriados
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+CREATE INDEX IF NOT EXISTS feriados_user_data_idx ON feriados (user_id, data);
+
+-- ============================================================
+-- Funções de numeração (ORC-AAAA-NNN / CTR-AAAA-NNN)
+-- ============================================================
 CREATE OR REPLACE FUNCTION next_budget_number()
 RETURNS TEXT AS $$
   SELECT 'ORC-' || to_char(NOW(), 'YYYY') || '-' || lpad((COUNT(*) + 1)::text, 3, '0')
@@ -186,7 +313,12 @@ RETURNS TEXT AS $$
   WHERE EXTRACT(YEAR FROM c.created_at) = EXTRACT(YEAR FROM NOW()) AND e.user_id = auth.uid();
 $$ LANGUAGE sql SECURITY DEFINER;
 
--- Trigger: criar profile ao registrar usuário
+GRANT EXECUTE ON FUNCTION next_budget_number() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION next_contract_number() TO authenticated, service_role;
+
+-- ============================================================
+-- Trigger: criar profile + settings ao registrar usuário
+-- ============================================================
 CREATE OR REPLACE FUNCTION handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -196,8 +328,10 @@ BEGIN
     NEW.email,
     COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.email),
     NEW.raw_user_meta_data->>'company_name'
-  );
-  INSERT INTO public.settings (user_id) VALUES (NEW.id);
+  )
+  ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.settings (user_id) VALUES (NEW.id)
+  ON CONFLICT (user_id) DO NOTHING;
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

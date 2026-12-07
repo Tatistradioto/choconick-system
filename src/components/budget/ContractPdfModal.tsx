@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { generateContractPdf, type ContractPdfData, type ContractCalculatorSnapshot } from "@/lib/generateContractPdf";
 import { DEFAULT_CONTRACT_TEMPLATE, substituirVariaveis, type ContratoData } from "@/lib/contractTemplate";
@@ -25,7 +25,6 @@ function normalizeCalculatorSnapshot(snap: unknown): ContractCalculatorSnapshot 
   return { ...s, opcionais } as ContractCalculatorSnapshot;
 }
 import { toast } from "sonner";
-import { Search } from "lucide-react";
 
 function formatCpfCnpj(value: string): string {
   const digits = value.replace(/\D/g, "").slice(0, 14);
@@ -66,17 +65,6 @@ type Props = {
   onClientSaved?: (clientName: string) => void;
 };
 
-type ClientSearchHit = {
-  id: string;
-  name: string | null;
-  phone: string | null;
-  email: string | null;
-  address: string | null;
-  city: string | null;
-  cpf: string | null;
-  cpf_cnpj: string | null;
-};
-
 export function ContractPdfModal({ open, onClose, eventId, prefill, onSuccess, onClientSaved }: Props) {
   const [nomeCliente, setNomeCliente] = useState("");
   const [cpfCnpj, setCpfCnpj] = useState("");
@@ -93,28 +81,18 @@ export function ContractPdfModal({ open, onClose, eventId, prefill, onSuccess, o
   const [loading, setLoading] = useState(false);
   const [savingClient, setSavingClient] = useState(false);
   const [loadingPrefill, setLoadingPrefill] = useState(false);
-
-  const [clientSearchQuery, setClientSearchQuery] = useState("");
-  const [clientSearchResults, setClientSearchResults] = useState<ClientSearchHit[]>([]);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
-  const [showSearchDropdown, setShowSearchDropdown] = useState(false);
-  const [searchLoading, setSearchLoading] = useState(false);
   const [calculatorSnapshot, setCalculatorSnapshot] = useState<ContractCalculatorSnapshot | null>(null);
   const [contractTemplate, setContractTemplate] = useState<string | null>(null);
   const [previewText, setPreviewText] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [numeroOrcamento, setNumeroOrcamento] = useState<string | null>(null);
   const [step, setStep] = useState<"form" | "preview">("form");
-  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setStep("form");
-    setClientSearchQuery("");
-    setClientSearchResults([]);
     setSelectedClientId(null);
-    setShowSearchDropdown(false);
     setCalculatorSnapshot(null);
     setNomeCliente(prefill?.nomeCliente ?? "");
     setCpfCnpj(formatCpfCnpj(prefill?.cpfCnpj ?? ""));
@@ -236,58 +214,6 @@ export function ContractPdfModal({ open, onClose, eventId, prefill, onSuccess, o
     numeroOrcamento,
     calculatorSnapshot,
   ]);
-
-  useEffect(() => {
-    if (clientSearchQuery.trim().length < 2) {
-      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
-      setClientSearchResults([]);
-      setShowSearchDropdown(false);
-      return;
-    }
-    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
-    searchTimeoutRef.current = setTimeout(async () => {
-      setSearchLoading(true);
-      try {
-        const supabase = createClient();
-        const q = clientSearchQuery.trim();
-        const { data } = await supabase
-          .from("clients")
-          .select("id, name, phone, email, address, city, cpf, cpf_cnpj")
-          .or(`name.ilike.%${q}%,phone.ilike.%${q}%,email.ilike.%${q}%`)
-          .limit(10);
-        setClientSearchResults((data ?? []) as ClientSearchHit[]);
-        setShowSearchDropdown(true);
-      } catch {
-        setClientSearchResults([]);
-      } finally {
-        setSearchLoading(false);
-      }
-    }, 300);
-    return () => {
-      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
-    };
-  }, [clientSearchQuery]);
-
-  useEffect(() => {
-    if (!showSearchDropdown) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) setShowSearchDropdown(false);
-    };
-    document.addEventListener("click", onDocClick);
-    return () => document.removeEventListener("click", onDocClick);
-  }, [showSearchDropdown]);
-
-  const handleSelectClient = (c: ClientSearchHit) => {
-    setNomeCliente(c.name ?? "");
-    setCpfCnpj(formatCpfCnpj(c.cpf_cnpj ?? c.cpf ?? ""));
-    setEndereco([c.address, c.city].filter(Boolean).join(", ") || "");
-    setTelefone(c.phone ?? "");
-    setEmail(c.email ?? "");
-    setSelectedClientId(c.id);
-    setClientSearchQuery("");
-    setClientSearchResults([]);
-    setShowSearchDropdown(false);
-  };
 
   const handleSaveClient = async () => {
     const nome = nomeCliente.trim();
@@ -420,7 +346,7 @@ export function ContractPdfModal({ open, onClose, eventId, prefill, onSuccess, o
       generateContractPdf(data);
       if (eventId) {
         const supabase = createClient();
-        await supabase.from("events").update({ status: "contrato_gerado", updated_at: new Date().toISOString() }).eq("id", eventId);
+        await supabase.from("events").update({ status: "contrato_enviado", updated_at: new Date().toISOString() }).eq("id", eventId);
       }
       toast.success("Contrato gerado e baixado.");
       onSuccess?.();
@@ -455,55 +381,6 @@ export function ContractPdfModal({ open, onClose, eventId, prefill, onSuccess, o
             {loadingPrefill && (
               <p className="text-sm text-foreground/60">Carregando dados do orçamento…</p>
             )}
-
-            <div ref={dropdownRef} className="relative">
-              <label className="block text-sm font-medium text-foreground/90 mb-1">Buscar cliente cadastrado</label>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground/50 pointer-events-none" />
-                <input
-                  type="text"
-                  value={clientSearchQuery}
-                  onChange={(e) => setClientSearchQuery(e.target.value)}
-                  onFocus={() => clientSearchQuery.trim().length >= 2 && clientSearchResults.length > 0 && setShowSearchDropdown(true)}
-                  className="w-full pl-9 pr-3 py-2 rounded-lg border border-border bg-background text-foreground text-sm"
-                  placeholder="Buscar cliente cadastrado..."
-                />
-              </div>
-              {showSearchDropdown && (
-                <ul className="absolute z-10 mt-1 w-full rounded-lg border border-border bg-surface shadow-lg max-h-48 overflow-y-auto">
-                  {searchLoading ? (
-                    <li className="px-3 py-2 text-sm text-foreground/60">Buscando…</li>
-                  ) : clientSearchResults.length === 0 ? (
-                    <li className="px-3 py-2 text-sm text-foreground/60">Nenhum cliente encontrado</li>
-                  ) : (
-                    clientSearchResults.map((c) => (
-                      <li
-                        key={c.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => handleSelectClient(c)}
-                        onKeyDown={(e) => e.key === "Enter" && handleSelectClient(c)}
-                        className="px-3 py-2 text-sm text-foreground hover:bg-muted/50 cursor-pointer border-b border-border last:border-0"
-                      >
-                        <span className="font-medium">{c.name ?? "—"}</span>
-                        {c.phone ? <span className="text-foreground/70 ml-2">{c.phone}</span> : null}
-                      </li>
-                    ))
-                  )}
-                </ul>
-              )}
-              {selectedClientId && (
-                <span className="inline-flex items-center gap-1 mt-2 text-xs font-medium text-green-600 dark:text-green-400 bg-green-500/10 px-2 py-1 rounded-md">
-                  Cliente encontrado ✓
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-3 py-1">
-              <div className="flex-1 h-px bg-border" />
-              <span className="text-xs text-foreground/60 whitespace-nowrap">ou cadastrar novo cliente</span>
-              <div className="flex-1 h-px bg-border" />
-            </div>
 
             <div>
               <label className="block text-sm font-medium text-foreground/90 mb-1">Nome completo *</label>
@@ -617,15 +494,6 @@ export function ContractPdfModal({ open, onClose, eventId, prefill, onSuccess, o
                 className="px-4 py-2 rounded-lg border border-border text-foreground hover:bg-muted/50"
               >
                 Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveClient}
-                disabled={savingClient}
-                className="px-4 py-2 rounded-lg text-white font-medium hover:opacity-90 disabled:opacity-50"
-                style={{ backgroundColor: "#ff6b2b" }}
-              >
-                {savingClient ? "Salvando…" : "Salvar Cliente"}
               </button>
               <button
                 type="button"

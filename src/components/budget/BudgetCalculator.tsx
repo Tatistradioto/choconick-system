@@ -262,7 +262,6 @@ export default function BudgetCalculator() {
     } else {
       toast.success("Orçamento salvo.");
     }
-    router.push(`/budget/${event.id}`);
     router.refresh();
     setSaving(false);
   }
@@ -428,12 +427,34 @@ export default function BudgetCalculator() {
             guests={guests}
             gramasFrutas={gramasFrutas}
             gramasChocolate={gramasChocolate}
+            chocolateKg={(guests * gramasChocolate) / 1000}
+            frutas={fruitsWithTotals.map((f) => ({
+              id: f.id,
+              name: f.name,
+              calculatedKg: f.calculatedKg,
+              percentageMix: f.percentageMix,
+            }))}
             distanceKm={distanceKm}
             realMargin={realMargin}
             onSave={handleSave}
             saving={saving}
             clientPhone={eventBasics.clientPhone}
             clientName={eventBasics.clientName}
+            guestsCount={guests}
+            descartaveis={descartaveis.map((d) => ({
+              id: d.id,
+              label: d.label,
+              quantity: d.quantity,
+              unit: d.unit,
+              enabled: d.enabled,
+            }))}
+            outros={outros.map((o) => ({
+              id: o.id,
+              label: o.label,
+              quantity: o.quantity,
+              unit: o.unit,
+              enabled: o.enabled,
+            }))}
             eventId={null}
             eventDate={eventBasics.eventDate || undefined}
             numeroOrcamento={numeroOrcamento}

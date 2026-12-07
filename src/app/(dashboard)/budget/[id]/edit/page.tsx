@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
 import FullCalculator, { type EditInitialData } from "@/components/budget/FullCalculator";
+import { MarcarRealizadoButton } from "@/components/budget/MarcarRealizadoButton";
 
 export default async function EditBudgetPage({
   params,
@@ -39,7 +40,7 @@ export default async function EditBudgetPage({
   }
 
   const { data: client } = event.client_id
-    ? await supabase.from("clients").select("id, name, phone").eq("id", event.client_id).single()
+    ? await supabase.from("clients").select("id, name, phone, cpf_cnpj, address").eq("id", event.client_id).single()
     : { data: null };
   const { data: eventItemsRows } = await supabase
     .from("event_items")
@@ -62,14 +63,26 @@ export default async function EditBudgetPage({
       client_id: event.client_id ?? null,
       payment_entry: event.payment_entry != null ? Number(event.payment_entry) : null,
       payment_rest: event.payment_rest != null ? Number(event.payment_rest) : null,
+      event_date: (event as Record<string, unknown>).event_date as string ?? null,
+      event_time: (event as Record<string, unknown>).event_time as string ?? null,
+      event_address: (event as Record<string, unknown>).event_address as string ?? null,
+      notes: (event as Record<string, unknown>).notes as string ?? null,
+      internal_notes: (event as Record<string, unknown>).internal_notes as string ?? null,
     },
     eventItems,
-    client: client ? { name: client.name, phone: client.phone } : null,
+    client: client ? { name: client.name, phone: client.phone, cpf_cnpj: client.cpf_cnpj ?? null, address: client.address ?? null } : null,
     calculator_snapshot,
   };
 
+  const eventStatus = (event as { status?: string }).status;
+
   return (
-    <div className="max-w-full">
+    <div className="max-w-full space-y-4">
+      {eventStatus === "confirmado" && (
+        <div className="flex justify-end">
+          <MarcarRealizadoButton eventId={event.id} />
+        </div>
+      )}
       <FullCalculator initialData={initialData} />
     </div>
   );

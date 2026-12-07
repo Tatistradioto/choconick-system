@@ -14,6 +14,10 @@ export default function LoginPage() {
   const { supabase, error: configError } = useSupabaseClient();
 
   useEffect(() => {
+    if (process.env.NEXT_PUBLIC_AUTO_LOGIN === "true") {
+      window.location.replace("/dashboard");
+      return;
+    }
     if (searchParams.get("cadastro") === "ok") {
       toast.success("Cadastro feito! Faça login com seu email e senha.");
     }

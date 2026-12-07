@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { AutoLoginGate } from "@/components/AutoLoginGate";
 
 export default async function DashboardLayout({
   children,
@@ -15,7 +16,12 @@ export default async function DashboardLayout({
   } catch {
     // Supabase não configurado ou indisponível; segue sem usuário
   }
-  if (!user) redirect("/login");
+  if (!user) {
+    if (process.env.NEXT_PUBLIC_AUTO_LOGIN === "true") {
+      return <AutoLoginGate />;
+    }
+    redirect("/login");
+  }
 
   return (
     <div className="min-h-screen flex bg-background">

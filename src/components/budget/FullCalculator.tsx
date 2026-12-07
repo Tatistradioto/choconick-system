@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -24,7 +24,10 @@ import {
 } from "@/lib/whatsapp";
 import { TextModal } from "./TextModal";
 import { ContractPdfModal } from "./ContractPdfModal";
+import { ListaComprasModal } from "./ListaComprasModal";
 import { COMO_FUNCIONA_TEXT } from "@/lib/comoFuncionaText";
+import { generateContractPdf, type ContractPdfData, type ContractCalculatorSnapshot } from "@/lib/generateContractPdf";
+import { DEFAULT_CONTRACT_TEMPLATE, substituirVariaveis, type ContratoData } from "@/lib/contractTemplate";
 
 /** Snapshot completo da calculadora para salvar/carregar orçamento */
 export type CalculatorSnapshot = {
@@ -211,21 +214,58 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
   const [guests, setGuests] = useState(initialData?.event.guests_count ?? 100);
   const [gramsPerPerson, setGramsPerPerson] = useState(200);
   const [chocolateGrams, setChocolateGrams] = useState(60);
-  const [margin, setMargin] = useState(initialData?.event.profit_margin ?? 35);
+  const [margin, setMargin] = useState(initialData?.event.profit_margin ?? 40);
   const [distKm, setDistKm] = useState(initialData?.event.distance_km ?? 30);
   const [mesaTamanho, setMesaTamanho] = useState(2.5);
   const [tempoEvento, setTempoEvento] = useState(4);
+  const initialNotesRaw = initialData?.event?.notes ?? "";
   const [observacoes, setObservacoes] = useState(
-    "• Taças de vidros de diversos modelos.\n• Cubos de espelhos para ornamentação e embelezamento da mesa"
+    typeof initialNotesRaw === "string" && /Item 1|Item 2/.test(initialNotesRaw) ? "" : initialNotesRaw
+  );
+  const [observacoesInternas, setObservacoesInternas] = useState(
+    initialData?.event ? String((initialData.event as unknown as Record<string, unknown>).internal_notes ?? "") : ""
   );
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [clientName, setClientName] = useState(initialData?.client?.name ?? "");
   const [clientPhone, setClientPhone] = useState(initialData?.client?.phone ?? "");
+  const [clientCpfCnpj, setClientCpfCnpj] = useState(
+    initialData?.client ? String((initialData.client as Record<string, unknown>).cpf_cnpj ?? "") : ""
+  );
+  const [clientEndereco, setClientEndereco] = useState(
+    initialData?.client ? String((initialData.client as Record<string, unknown>).address ?? "") : ""
+  );
+  const [dataEvento, setDataEvento] = useState(
+    initialData?.event
+      ? String((initialData.event as unknown as Record<string, string | null>).event_date ?? "").slice(0, 10)
+      : ""
+  );
+  const [dateOccupied, setDateOccupied] = useState(false);
+  const [horarioEvento, setHorarioEvento] = useState(
+    initialData?.event
+      ? String((initialData.event as unknown as Record<string, string | null>).event_time ?? "").slice(0, 5)
+      : ""
+  );
+  const [localEvento, setLocalEvento] = useState(
+    initialData?.event
+      ? [
+          (initialData.event as unknown as Record<string, string | null>).event_address ?? "",
+          (initialData.event as unknown as Record<string, string | null>).event_city ?? "",
+        ]
+          .filter(Boolean)
+          .join(", ")
+      : ""
+  );
   const [entryPercent, setEntryPercent] = useState(30);
+  const [clientSearch, setClientSearch] = useState("");
+  const [clientSearchResults, setClientSearchResults] = useState<{ id: string; name: string; phone: string | null; cpf_cnpj: string | null; address: string | null }[]>([]);
+  const [searchingClient, setSearchingClient] = useState(false);
   const [modalPropostaOpen, setModalPropostaOpen] = useState(false);
   const [modalContratoOpen, setModalContratoOpen] = useState(false);
   const [modalComoFuncionaOpen, setModalComoFuncionaOpen] = useState(false);
+  const [showListaCompras, setShowListaCompras] = useState(false);
   const [showResumoModal, setShowResumoModal] = useState(false);
+  const [generatingContract, setGeneratingContract] = useState(false);
 
   const [budgetNumber, setBudgetNumber] = useState(initialData?.event.budget_number ?? "");
   const [proposalDate, setProposalDate] = useState(() => {
@@ -248,7 +288,7 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
     } else {
       setGuests(initialData.event.guests_count ?? 100);
       setDistKm(initialData.event.distance_km ?? 30);
-      setMargin(initialData.event.profit_margin ?? 35);
+      setMargin(initialData.event.profit_margin ?? 40);
       const sale = initialData.event.sale_price ?? 0;
       const entry = initialData.event.payment_entry ?? 0;
       setEntryPercent(sale > 0 ? Math.round((entry / sale) * 100) : 30);
@@ -312,6 +352,13 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
   }, [initialData?.eventId]);
 
   useEffect(() => {
+    if (!initialData?.event) return;
+    setObservacoesInternas(
+      String((initialData.event as unknown as Record<string, unknown>).internal_notes ?? "")
+    );
+  }, [initialData]);
+
+  useEffect(() => {
     if (editMode) return;
     let cancelled = false;
     (async () => {
@@ -329,6 +376,34 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
       cancelled = true;
     };
   }, [editMode]);
+
+  useEffect(() => {
+    setDateOccupied(false);
+    if (!dataEvento || dataEvento.length < 10) return;
+
+    const supabase = createClient();
+    const dateStr = dataEvento.slice(0, 10); // garante formato yyyy-MM-dd
+
+    supabase
+      .from("events")
+      .select("id")
+      .eq("event_date", dateStr)
+      .in("status", ["confirmado", "contrato_enviado", "aguardando_entrada"])
+      .then(({ data: eventsData }) => {
+        if ((eventsData ?? []).length > 0) {
+          setDateOccupied(true);
+          return;
+        }
+        supabase
+          .from("calendar_events")
+          .select("id")
+          .eq("event_date", dateStr)
+          .eq("bloqueia_data", true)
+          .then(({ data: calData }) => {
+            setDateOccupied((calData ?? []).length > 0);
+          });
+      });
+  }, [dataEvento]);
 
   const [frutas, setFrutas] = useState<FruitItem[]>(initialFrutas.map((f) => ({ ...f })));
   const [chocolate, setChocolate] = useState<ChocolateItem[]>(initialChocolate.map((c) => ({ ...c })));
@@ -421,9 +496,105 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
     };
   }
 
-  async function handleSave(andConfirm: boolean) {
-    setSaving(true);
-    let supabase;
+  async function handleSearchClient(term: string) {
+    setClientSearch(term);
+    if (term.length < 2) {
+      setClientSearchResults([]);
+      return;
+    }
+    setSearchingClient(true);
+    const supabase = createClient();
+    const { data } = await supabase
+      .from("clients")
+      .select("id, name, phone, cpf_cnpj, address")
+      .ilike("name", `%${term}%`)
+      .limit(5);
+    setClientSearchResults(data ?? []);
+    setSearchingClient(false);
+  }
+
+  function handleSelectClient(c: { id: string; name: string; phone: string | null; cpf_cnpj: string | null; address: string | null }) {
+    setClientName(c.name);
+    setClientPhone(c.phone ?? "");
+    setClientCpfCnpj(c.cpf_cnpj ?? "");
+    setClientEndereco(c.address ?? "");
+    setClientSearch("");
+    setClientSearchResults([]);
+  }
+
+  async function handleGenerateContractDirect() {
+    const nome = clientName?.trim() ?? "";
+    const cpf = (clientCpfCnpj ?? "").replace(/\D/g, "").trim();
+    const end = (clientEndereco ?? "").trim();
+    const tel = (clientPhone ?? "").trim();
+    if (!nome || !cpf || !end || !tel) {
+      toast.error("Preencha Nome, CPF/CNPJ, Endereço e Telefone do cliente.");
+      return;
+    }
+    setGeneratingContract(true);
+    try {
+      const supabase = createClient();
+      let template = DEFAULT_CONTRACT_TEMPLATE;
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const { data: profile } = await supabase.from("profiles").select("contract_template").eq("id", user.id).single();
+        if (profile?.contract_template) template = profile.contract_template;
+      }
+      const snapshot = buildCalculatorSnapshot() as ContractCalculatorSnapshot | null;
+      const dados: ContratoData = {
+        nomeCliente: nome,
+        cpfCliente: clientCpfCnpj?.trim() ?? "",
+        enderecoCliente: end,
+        telefoneCliente: tel,
+        email: "",
+        dataEvento: dataEvento || new Date().toISOString().slice(0, 10),
+        horarioEvento: horarioEvento?.trim() || "00:00",
+        localEvento: localEvento?.trim() ?? "",
+        convidados: guests || 0,
+        valorTotal: salePrice || 0,
+        valorEntrada: entrada || 0,
+        valorRestante: restante || 0,
+        numeroOrcamento: budgetNumber?.trim() || null,
+        calculatorSnapshot: snapshot,
+      };
+      const contratoTexto = substituirVariaveis(template, dados);
+      const data: ContractPdfData = {
+        nomeCliente: nome,
+        cpfCnpj: clientCpfCnpj?.trim() ?? "",
+        enderecoCliente: end,
+        telefone: tel,
+        email: "",
+        dataEvento: dataEvento || new Date().toISOString().slice(0, 10),
+        horarioEvento: horarioEvento?.trim() || "00:00",
+        localEvento: localEvento?.trim() ?? "",
+        convidados: guests || 0,
+        valorTotal: salePrice || 0,
+        valorEntrada: entrada || 0,
+        valorRestante: restante || 0,
+        calculatorSnapshot: snapshot ?? undefined,
+        contratoTexto,
+      };
+      generateContractPdf(data);
+      const eventIdToUse = editMode ? initialData?.eventId ?? null : null;
+      if (eventIdToUse) {
+        await supabase.from("events").update({ status: "contrato_enviado", updated_at: new Date().toISOString() }).eq("id", eventIdToUse);
+      }
+      toast.success("Contrato gerado e baixado.");
+      router.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao gerar contrato.");
+    } finally {
+      setGeneratingContract(false);
+    }
+  }
+
+  async function handleSave() {
+    if (savingRef.current) return;
+    console.log("HANDLE SAVE INICIADO");
+    savingRef.current = true;
+    try {
+      setSaving(true);
+      let supabase;
     try {
       supabase = createClient();
     } catch (err) {
@@ -446,17 +617,29 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
       if (clientName.trim()) {
         const existingId = initialData.event.client_id;
         if (existingId) {
-          await supabase.from("clients").update({ name: clientName.trim(), phone: clientPhone.trim() || null }).eq("id", existingId);
+          await supabase.from("clients").update({
+            name: clientName.trim(),
+            phone: clientPhone.trim() || null,
+            cpf_cnpj: clientCpfCnpj.trim() || null,
+            address: clientEndereco.trim() || null,
+          }).eq("id", existingId);
           clientId = existingId;
         } else {
-          const { data: newClient, error: clientErr } = await supabase
-            .from("clients")
-            .insert({ user_id: user.id, name: clientName.trim(), phone: clientPhone.trim() || null })
-            .select("id")
-            .single();
+        const { data: newClient, error: clientErr } = await supabase
+          .from("clients")
+          .insert({
+            user_id: user.id,
+            name: clientName.trim(),
+            phone: clientPhone.trim() || null,
+            cpf_cnpj: clientCpfCnpj.trim() || null,
+            address: clientEndereco.trim() || null,
+          })
+          .select("id")
+          .single();
           if (!clientErr && newClient) clientId = newClient.id;
         }
       }
+      console.log("SNAPSHOT OPCIONAIS:", JSON.stringify(buildCalculatorSnapshot().opcionais));
       const updatePayload = {
         client_id: clientId,
         distance_km: safe(distKm),
@@ -467,6 +650,11 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
         price_per_person: safe(pricePerPerson),
         payment_entry: paymentEntry,
         payment_rest: paymentRest,
+        event_date: dataEvento || null,
+        event_time: horarioEvento || null,
+        event_address: localEvento.trim() || null,
+        notes: observacoes.trim() || null,
+        internal_notes: observacoesInternas.trim() || null,
         updated_at: new Date().toISOString(),
         calculator_snapshot: buildCalculatorSnapshot(),
       };
@@ -476,7 +664,9 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
         setSaving(false);
         return;
       }
-      await supabase.from("event_items").delete().eq("event_id", initialData.eventId);
+      if (editMode && initialData.eventId) {
+        await supabase.from("event_items").delete().eq("event_id", initialData.eventId);
+      }
       const items: { event_id: string; ingredient_id: string | null; ingredient_name: string; quantity_kg: number; unit_price: number; total_price: number }[] = [];
       frutas.filter((f) => f.active).forEach((f) => {
         const kg = (f.pct / 100) * totalFruitKg;
@@ -493,26 +683,7 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
       if (items.length) {
         await supabase.from("event_items").insert(items);
       }
-      if (andConfirm) {
-        let contractNum: string | null = null;
-        try {
-          const res = await supabase.rpc("next_contract_number");
-          const raw = res.data;
-          contractNum = Array.isArray(raw) ? (raw[0] ?? null) : (raw as string | null);
-        } catch {
-          const y = new Date().getFullYear();
-          const { data: evs } = await supabase.from("events").select("id").eq("user_id", user.id).gte("created_at", `${y}-01-01`);
-          const ids = (evs ?? []).map((e: { id: string }) => e.id);
-          const { count } = ids.length ? await supabase.from("contracts").select("id", { count: "exact", head: true }).in("event_id", ids) : { count: 0 };
-          contractNum = `CTR-${y}-${String((count ?? 0) + 1).padStart(3, "0")}`;
-        }
-        await supabase.from("events").update({ status: "contrato_gerado", contract_number: contractNum }).eq("id", initialData.eventId);
-        await supabase.from("contracts").insert({ event_id: initialData.eventId });
-        toast.success("Orçamento atualizado!");
-      } else {
-        toast.success("Orçamento atualizado!");
-      }
-      router.push("/budget");
+      toast.success("Orçamento atualizado!");
       router.refresh();
       setSaving(false);
       return;
@@ -522,7 +693,13 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
     if (clientName.trim()) {
       const { data: newClient, error: clientErr } = await supabase
         .from("clients")
-        .insert({ user_id: user.id, name: clientName.trim(), phone: clientPhone.trim() || null })
+        .insert({
+          user_id: user.id,
+          name: clientName.trim(),
+          phone: clientPhone.trim() || null,
+          cpf_cnpj: clientCpfCnpj.trim() || null,
+          address: clientEndereco.trim() || null,
+        })
         .select("id")
         .single();
       if (!clientErr && newClient) clientId = newClient.id;
@@ -551,6 +728,11 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
       price_per_person: safe(pricePerPerson),
       payment_entry: paymentEntry,
       payment_rest: paymentRest,
+      event_date: dataEvento || null,
+      event_time: horarioEvento || null,
+      event_address: localEvento.trim() || null,
+      notes: observacoes.trim() || null,
+      internal_notes: observacoesInternas.trim() || null,
       budget_number: budgetNum,
       calculator_snapshot: buildCalculatorSnapshot(),
     };
@@ -579,28 +761,13 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
         toast.error(`Orçamento salvo, mas itens não: ${itemsErr.message}`);
       }
     }
-    if (andConfirm) {
-      let contractNum: string | null = null;
-      try {
-        const res = await supabase.rpc("next_contract_number");
-        const raw = res.data;
-        contractNum = Array.isArray(raw) ? (raw[0] ?? null) : (raw as string | null);
-      } catch {
-        const y = new Date().getFullYear();
-        const { data: evs } = await supabase.from("events").select("id").eq("user_id", user.id).gte("created_at", `${y}-01-01`);
-        const ids = (evs ?? []).map((e: { id: string }) => e.id);
-        const { count } = ids.length ? await supabase.from("contracts").select("id", { count: "exact", head: true }).in("event_id", ids) : { count: 0 };
-        contractNum = `CTR-${y}-${String((count ?? 0) + 1).padStart(3, "0")}`;
-      }
-      await supabase.from("events").update({ status: "contrato_gerado", contract_number: contractNum }).eq("id", event.id);
-      await supabase.from("contracts").insert({ event_id: event.id });
-      toast.success("Orçamento salvo e contrato gerado.");
-    } else {
-      toast.success("Orçamento salvo.");
-    }
-    router.push(`/budget/${event.id}`);
+    toast.success("Orçamento salvo.");
     router.refresh();
     setSaving(false);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
 
   const valorEntradaProposta = salePrice * 0.3;
@@ -612,6 +779,13 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
     numeroOrcamento,
     dataOrcamento: proposalDate,
     nomeCliente: clientName || undefined,
+    dataEvento: dataEvento
+      ? (() => {
+          const [y, m, d] = dataEvento.split("-");
+          return `${d}/${m}/${y}`;
+        })()
+      : undefined,
+    localEvento: localEvento || undefined,
   });
   const contratoMessage = getContratoMessage({
     nomeCliente: clientName || "Cliente",
@@ -622,13 +796,10 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
 
   function getResumoContratoText() {
     const nomeCliente = clientName ?? "";
-    const cpfCnpj = "";
-    const endereco = "";
+    const cpfCnpj = clientCpfCnpj ?? "";
+    const endereco = clientEndereco ?? "";
     const telefone = clientPhone ?? "";
-    const localEvento = "";
     const convidados = guests;
-    const horarioEvento = "";
-    const dataEvento = "";
     const valorTotal = salePrice;
     const valorEntrada = entrada;
     const valorRestante = restante;
@@ -664,6 +835,15 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
       } catch { return "—"; }
     };
 
+    const formatDataBR = (iso: string) => {
+      try {
+        const s = (iso || "").trim();
+        if (!s) return "—";
+        const d = s.includes("T") ? new Date(s) : new Date(`${s}T12:00:00`);
+        return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+      } catch { return "—"; }
+    };
+
     const tempo = calculatorSnapshot?.tempoEvento ?? calculatorSnapshot?.config?.tempoEvento ?? 4;
     const mesa = calculatorSnapshot?.mesaTamanho ?? calculatorSnapshot?.config?.mesaTamanho ?? 2.5;
 
@@ -692,7 +872,7 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
       "",
       `📍 Local do evento: ${localEvento || "—"}`,
       `👥 Número de convidados: ${convidados || "—"}`,
-      `⏱️ Duração: ${tempo}h — das ${horarioInicio} às ${horarioFim}`,
+      `⏱️ Data: ${formatDataBR(dataEvento)} - Duração: ${tempo}h — das ${horarioInicio} às ${horarioFim}`,
       "",
       `💰 Valor total: ${fmt(valorTotal)}`,
       `💳 Entrada (${Math.round(entradaPercent || 30)}%): ${fmt(entradaValor)}`,
@@ -709,7 +889,8 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
       "• Liberar acesso ao local 3h antes do evento para montagem",
     ];
 
-    if (obsLinhas) {
+    // Só adiciona se tiver observações reais
+    if (obs && obs.trim()) {
       linhas.push("");
       linhas.push("📝 OBSERVAÇÕES:");
       linhas.push(obsLinhas);
@@ -719,20 +900,24 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
     linhas.push("⚠️ O fondue é calculado para eventos com estrutura equilibrada:");
     linhas.push("Entrada → Almoço/Jantar → Bebidas → Bolo");
     linhas.push("Sem essa estrutura, o tempo de serviço pode reduzir para menos de 4 horas.");
-    linhas.push("Não trabalhamos com reposição de produtos.");
+    linhas.push("➡️ Não trabalhamos com reposição de produtos.");
+    linhas.push("As quantidades são calculadas para atender exatamente o número de convidados informado.");
+    linhas.push("");
+    linhas.push("Após o período contratado de 4 horas, as frutas remanescentes serão entregues ao contratante.");
+    linhas.push("");
+    linhas.push("⚠️ Sobre o chocolate: O chocolate NÃO é entregue ao cliente ao final do evento,");
+    linhas.push("pois a máquina requer uma quantidade maior do que o consumo real para manter o fluxo");
+    linhas.push("contínuo da cascata. Esse excedente é operacional e não constitui sobra.");
 
     return linhas.join("\n");
   }
 
   const handleAgendarData = async () => {
     const nomeCliente = clientName ?? "";
-    const cpfCnpj = "";
-    const endereco = "";
+    const cpfCnpj = clientCpfCnpj ?? "";
+    const endereco = clientEndereco ?? "";
     const telefone = clientPhone ?? "";
     const email = "";
-    const dataEvento = "";
-    const horarioEvento = "";
-    const localEvento = "";
     const convidados = guests;
     const valorTotal = salePrice;
     const valorEntrada = entrada;
@@ -789,7 +974,6 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
           entry_percent: entradaPercent || null,
           calculator_snapshot: calculatorSnapshot || null,
           client_id: clientId,
-          status: "contrato_gerado",
           updated_at: new Date().toISOString(),
         }).eq("id", eventIdToUse);
       } else {
@@ -853,17 +1037,22 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
             </Link>
           </div>
         )}
-        <div className="flex flex-wrap justify-between items-center gap-4 mb-5">
-          <div>
-            <div className="text-[10px] tracking-widest text-accent uppercase">ChocoNick · Orçamento</div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-xl font-extrabold text-foreground">Calculadora Completa</span>
-              <span className="text-foreground/60">·</span>
-              <span className="text-sm font-medium text-foreground">
-                Orçamento #{budgetNumber || `ORC-${new Date().getFullYear()}-001`}
+        <div className="mb-6">
+          <div className="text-2xl md:text-3xl tracking-[0.2em] text-accent uppercase font-extrabold">
+            CHOCONICK - ORÇAMENTO
+          </div>
+          <div className="mt-1 text-xl md:text-2xl font-semibold text-foreground">
+            Calculadora Completa
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
+            <div className="inline-flex items-center gap-2">
+              <span className="text-foreground/80">📄</span>
+              <span className="font-medium text-foreground">
+                {budgetNumber || `ORC-${new Date().getFullYear()}-001`}
               </span>
-              <span className="text-foreground/60">·</span>
-              <span className="text-sm text-foreground/80">📅</span>
+            </div>
+            <div className="inline-flex items-center gap-2">
+              <span className="text-foreground/80">📅</span>
               <input
                 type="text"
                 value={proposalDate}
@@ -874,21 +1063,142 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
               />
             </div>
           </div>
-          <div className="flex gap-2 flex-wrap">
-            <input
-              type="text"
-              value={clientName}
-              onChange={(e) => setClientName(e.target.value)}
-              placeholder="Cliente"
-              className="px-3 py-2 rounded-lg border border-border bg-surface text-foreground text-sm w-40"
-            />
-            <input
-              type="tel"
-              value={clientPhone}
-              onChange={(e) => setClientPhone(e.target.value)}
-              placeholder="Telefone WhatsApp"
-              className="px-3 py-2 rounded-lg border border-border bg-surface text-foreground text-sm w-40"
-            />
+        </div>
+
+        <div className="grid grid-cols-3 gap-3 mb-4 p-4 bg-surface border border-border rounded-xl">
+          <div className="relative mb-3 col-span-3">
+            <label className="block text-xs text-foreground/60 mb-1">Buscar cliente cadastrado</label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <input
+                  type="text"
+                  value={clientSearch}
+                  onChange={(e) => handleSearchClient(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-foreground text-sm pl-8"
+                  placeholder="Buscar cliente cadastrado..."
+                />
+                <span className="absolute left-2.5 top-2.5 text-foreground/40 text-sm">🔍</span>
+                {clientSearchResults.length > 0 && (
+                  <div className="absolute z-50 w-full bg-background border border-border rounded-lg shadow-lg mt-1">
+                    {clientSearchResults.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => handleSelectClient(c)}
+                        className="w-full text-left px-3 py-2 hover:bg-surface text-sm border-b border-border last:border-0"
+                      >
+                        <span className="font-medium">{c.name}</span>
+                        {c.phone && <span className="text-foreground/60 ml-2 text-xs">{c.phone}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <div>
+              <label className="block text-xs text-foreground/60 mb-1">Cliente</label>
+              <input
+                type="text"
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value.toUpperCase())}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setClientName((prev) => (prev + e.clipboardData.getData("text")).toUpperCase());
+                }}
+                style={{ textTransform: "uppercase" }}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-background text-foreground text-sm"
+                placeholder="Nome do cliente"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-foreground/60 mb-1">CPF / CNPJ</label>
+              <input
+                type="text"
+                value={clientCpfCnpj}
+                onChange={(e) => setClientCpfCnpj(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-background text-foreground text-sm"
+                placeholder="CPF / CNPJ"
+              />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <div>
+              <label className="block text-xs text-foreground/60 mb-1">Telefone WhatsApp</label>
+              <input
+                type="text"
+                value={clientPhone}
+                onChange={(e) => setClientPhone(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-background text-foreground text-sm"
+                placeholder="Telefone"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-foreground/60 mb-1">Endereço do contratante</label>
+              <input
+                type="text"
+                value={clientEndereco}
+                onChange={(e) => setClientEndereco(e.target.value.toUpperCase())}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setClientEndereco((prev) => (prev + e.clipboardData.getData("text")).toUpperCase());
+                }}
+                style={{ textTransform: "uppercase" }}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-background text-foreground text-sm"
+                placeholder="Endereço"
+              />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <div>
+                  <label className="block text-xs mb-1">
+                    <span className={dateOccupied ? "text-red-500 font-semibold" : "text-foreground/60"}>
+                      {dateOccupied ? "🔴 Data ocupada!" : "Data do evento"}
+                    </span>
+                  </label>
+                  <input
+                    type="date"
+                    value={dataEvento}
+                    onChange={(e) => setDataEvento(e.target.value)}
+                    className={`w-full px-3 py-2 rounded-lg border bg-background text-foreground text-sm ${
+                      dateOccupied ? "border-red-500 bg-red-500/10 text-red-600" : "border-border"
+                    }`}
+                  />
+                  {dateOccupied && (
+                    <p className="text-xs text-red-500 mt-1">
+                      ⚠️ Já existe um evento nesta data. Verifique a agenda antes de confirmar.
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex-1">
+                <label className="block text-xs text-foreground/60 mb-1">Horário</label>
+                <input
+                  type="time"
+                  value={horarioEvento}
+                  onChange={(e) => setHorarioEvento(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-foreground text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-foreground/60 mb-1">Local do evento</label>
+              <input
+                type="text"
+                value={localEvento}
+                onChange={(e) => setLocalEvento(e.target.value.toUpperCase())}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setLocalEvento((prev) => (prev + e.clipboardData.getData("text")).toUpperCase());
+                }}
+                style={{ textTransform: "uppercase" }}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-background text-foreground text-sm"
+                placeholder="Local do evento"
+              />
+            </div>
           </div>
         </div>
 
@@ -1239,13 +1549,29 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
             </div>
 
             <div className="w-full">
-              <div className="text-[11px] font-bold tracking-wider text-foreground/60 uppercase mb-2">Observações</div>
+              <div className="text-[11px] font-bold tracking-wider uppercase mb-2 text-foreground/60">
+                Observações <span className="normal-case font-normal text-blue-600">(Informação aparece no contrato)</span>
+              </div>
               <textarea
                 value={observacoes}
                 onChange={(e) => setObservacoes(e.target.value)}
                 rows={4}
-                placeholder="• Item 1&#10;• Item 2"
+                placeholder="Observações do evento (opcional)"
                 className="w-full px-3 py-2 rounded-lg border border-border bg-surface text-foreground text-sm resize-y min-h-[80px] outline-none focus:ring-2 focus:ring-accent/30"
+              />
+            </div>
+
+            <div className="w-full">
+              <div className="text-[11px] font-bold tracking-wider uppercase mb-2" style={{ color: "#5C3317" }}>
+                🔒 Observações Internas <span className="normal-case font-normal text-amber-700">(Não aparece no contrato)</span>
+              </div>
+              <textarea
+                value={observacoesInternas}
+                onChange={(e) => setObservacoesInternas(e.target.value)}
+                rows={3}
+                placeholder="Suas observações internas, ressalvas, anotações..."
+                className="w-full px-3 py-2 rounded-lg border bg-amber-50 text-foreground text-sm resize-y min-h-[70px] outline-none focus:ring-2"
+                style={{ borderColor: "#C4A882" }}
               />
             </div>
 
@@ -1261,12 +1587,81 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
               </button>
               <button
                 type="button"
-                onClick={() => setModalContratoOpen(true)}
-                className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-lg font-semibold hover:opacity-90 transition-opacity"
+                onClick={async () => {
+                  try {
+                    setGeneratingContract(true);
+                    const nome = clientName?.trim() ?? "";
+                    const cpf = (clientCpfCnpj ?? "").replace(/\D/g, "").trim();
+                    const end = (clientEndereco ?? "").trim();
+                    const tel = (clientPhone ?? "").trim();
+                    if (!nome || !cpf || !end || !tel) {
+                      toast.error("Preencha Nome, CPF/CNPJ, Endereço e Telefone do cliente.");
+                      return;
+                    }
+                    const supabase = createClient();
+                    let template = DEFAULT_CONTRACT_TEMPLATE;
+                    const { data: { user } } = await supabase.auth.getUser();
+                    if (user) {
+                      const { data: profile } = await supabase.from("profiles").select("contract_template").eq("id", user.id).single();
+                      if (profile?.contract_template) template = profile.contract_template;
+                    }
+                    const snapshot = buildCalculatorSnapshot() as ContractCalculatorSnapshot | null;
+                    const dados: ContratoData = {
+                      nomeCliente: nome,
+                      cpfCliente: clientCpfCnpj?.trim() ?? "",
+                      enderecoCliente: end,
+                      telefoneCliente: tel,
+                      email: "",
+                      dataEvento: dataEvento || new Date().toISOString().slice(0, 10),
+                      horarioEvento: horarioEvento?.trim() || "00:00",
+                      localEvento: localEvento?.trim() ?? "",
+                      convidados: guests || 0,
+                      valorTotal: salePrice || 0,
+                      valorEntrada: entrada || 0,
+                      valorRestante: restante || 0,
+                      numeroOrcamento: budgetNumber?.trim() ?? null,
+                      calculatorSnapshot: snapshot,
+                    };
+                    const contratoTexto = substituirVariaveis(template, dados);
+                    const data: ContractPdfData = {
+                      nomeCliente: nome,
+                      cpfCnpj: clientCpfCnpj?.trim() ?? "",
+                      enderecoCliente: end,
+                      telefone: tel,
+                      email: "",
+                      dataEvento: dataEvento || new Date().toISOString().slice(0, 10),
+                      horarioEvento: horarioEvento?.trim() || "00:00",
+                      localEvento: localEvento?.trim() ?? "",
+                      convidados: guests || 0,
+                      valorTotal: salePrice || 0,
+                      valorEntrada: entrada || 0,
+                      valorRestante: restante || 0,
+                      calculatorSnapshot: snapshot ?? undefined,
+                      contratoTexto,
+                    };
+                    generateContractPdf(data);
+                    if (editMode && initialData?.eventId) {
+                      await supabase.from("events")
+                        .update({ 
+                          status: "contrato_enviado",
+                          updated_at: new Date().toISOString()
+                        })
+                        .eq("id", initialData.eventId);
+                      router.refresh();
+                    }
+                    toast.success("Contrato gerado! Status atualizado para Contrato enviado.");
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Erro ao gerar contrato.");
+                  } finally {
+                    setGeneratingContract(false);
+                  }
+                }}
+                disabled={generatingContract}
+                className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-lg font-semibold hover:opacity-90 transition-opacity disabled:opacity-50"
                 style={{ backgroundColor: "#C4A882", color: "#1a1a1a" }}
               >
                 <span className="text-lg" aria-hidden>📋</span>
-                <span className="text-xs font-semibold text-center leading-tight">Gerar Contrato</span>
+                <span className="text-xs font-semibold text-center leading-tight">{generatingContract ? "Gerando…" : "Gerar Contrato"}</span>
               </button>
             </div>
             <button
@@ -1280,6 +1675,15 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
             </button>
             <button
               type="button"
+              onClick={() => setShowListaCompras(true)}
+              className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg font-medium hover:opacity-90"
+              style={{ backgroundColor: "#ff6b2b22", color: "#ff6b2b", border: "1px solid #ff6b2b" }}
+            >
+              <span>🛒</span>
+              <span className="text-sm font-medium">Lista de Compras</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowResumoModal(true)}
               className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity"
               style={{ backgroundColor: "#1a1a1a", color: "#ff6b2b" }}
@@ -1289,21 +1693,12 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
             </button>
             <button
               type="button"
-              onClick={() => handleSave(false)}
+              onClick={handleSave}
               disabled={saving}
               className="w-full py-3 rounded-lg border-2 bg-white font-semibold text-sm hover:bg-gray-50 disabled:opacity-50"
               style={{ borderColor: "#ff6b2b", color: "#ff6b2b" }}
             >
               Salvar
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSave(true)}
-              disabled={saving}
-              className="w-full py-3 rounded-lg font-semibold text-sm text-white hover:opacity-90 disabled:opacity-50"
-              style={{ backgroundColor: "#ff6b2b" }}
-            >
-              Salvar e Confirmar
             </button>
           </div>
         </div>
@@ -1323,10 +1718,15 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
         prefill={{
           nomeCliente: clientName,
           telefone: clientPhone,
+          cpfCnpj: clientCpfCnpj,
+          endereco: clientEndereco,
+          dataEvento,
+          horarioEvento,
+          localEvento,
           convidados: guests,
           valorTotal: salePrice,
-          valorEntrada: salePrice * 0.3,
-          valorRestante: salePrice * 0.7,
+          valorEntrada: entrada,
+          valorRestante: restante,
         }}
         onSuccess={() => router.refresh()}
         onClientSaved={(name) => setClientName(name)}
@@ -1338,6 +1738,36 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
         text={COMO_FUNCIONA_TEXT}
         copySuccessMessage="Copiado!"
         showWhatsAppButton
+      />
+      <ListaComprasModal
+        open={showListaCompras}
+        onClose={() => setShowListaCompras(false)}
+        clientName={clientName ?? ""}
+        eventDate={dataEvento ?? null}
+        guestsCount={guests}
+        gramasFrutas={gramsPerPerson}
+        frutas={frutas.map((f) => ({
+          id: f.id,
+          name: f.name,
+          calculatedKg: ((f.active ? f.pct : 0) / 100) * totalFruitKg,
+          percentageMix: f.active ? f.pct : 0,
+        }))}
+        gramasChocolate={chocolateGrams}
+        chocolateKg={(guests * chocolateGrams) / 1000}
+        descartaveis={descartaveis.map((d) => ({
+          id: d.id,
+          label: d.name,
+          quantity: d.qty,
+          unit: d.unit,
+          enabled: d.active,
+        }))}
+        outros={outros.map((o) => ({
+          id: o.id,
+          label: o.name,
+          quantity: o.qty,
+          unit: o.unit,
+          enabled: o.active,
+        }))}
       />
       <TextModal
         open={showResumoModal}

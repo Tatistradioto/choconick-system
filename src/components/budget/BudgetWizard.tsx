@@ -223,15 +223,22 @@ export function BudgetWizard() {
     }
     let clientId = eventData.clientId;
     if (!clientId && eventData.clientName.trim()) {
-      const { data: newClient } = await supabase
+      const { data: existing } = await supabase
         .from("clients")
-        .insert({
-          user_id: user.id,
-          name: eventData.clientName.trim(),
-        })
         .select("id")
-        .single();
-      if (newClient) clientId = newClient.id;
+        .eq("user_id", user.id)
+        .ilike("name", eventData.clientName.trim())
+        .maybeSingle();
+      if (existing?.id) {
+        clientId = existing.id;
+      } else {
+        const { data: newClient } = await supabase
+          .from("clients")
+          .insert({ user_id: user.id, name: eventData.clientName.trim() })
+          .select("id")
+          .single();
+        if (newClient) clientId = newClient.id;
+      }
     }
     const eventPayload = {
       user_id: user.id,
@@ -285,7 +292,10 @@ export function BudgetWizard() {
         total_price: r.totalPrice,
       }));
     if (items.length) {
-      await supabase.from("event_items").insert(items);
+      const { error: itemsErr } = await supabase.from("event_items").insert(items);
+      if (itemsErr) {
+        toast.error(`Orçamento salvo, mas os itens não: ${itemsErr.message}`);
+      }
     }
     toast.success("Orçamento salvo como rascunho");
     router.push(`/budget/${event.id}`);

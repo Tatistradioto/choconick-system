@@ -96,15 +96,17 @@ export function Sidebar() {
             );
           })}
         </nav>
-        <div className="p-3 border-t border-border">
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-foreground/70 hover:bg-background hover:text-foreground"
-          >
-            Sair
-          </button>
-        </div>
+        {process.env.NEXT_PUBLIC_AUTO_LOGIN !== "true" && (
+          <div className="p-3 border-t border-border">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-foreground/70 hover:bg-background hover:text-foreground"
+            >
+              Sair
+            </button>
+          </div>
+        )}
       </aside>
       <div className="w-64 shrink-0 hidden md:block" aria-hidden />
     </>

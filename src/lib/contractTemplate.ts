@@ -6,7 +6,7 @@ export type ContratoData = {
   enderecoCliente: string;
   telefoneCliente: string;
   email?: string;
-  dataEvento: string; // ISO (YYYY-MM-DD ou completo)
+  dataEvento: string;
   horarioEvento: string;
   localEvento: string;
   convidados: number;
@@ -80,18 +80,8 @@ function dataPorExtenso(isoDate: string): string {
     const d = dataParaDate(isoDate);
     const day = d.getDate();
     const monthNames = [
-      "janeiro",
-      "fevereiro",
-      "março",
-      "abril",
-      "maio",
-      "junho",
-      "julho",
-      "agosto",
-      "setembro",
-      "outubro",
-      "novembro",
-      "dezembro",
+      "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+      "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
     ];
     const month = monthNames[d.getMonth()] ?? "";
     const year = d.getFullYear();
@@ -116,16 +106,8 @@ function horarioMaisNHoras(horario: string, horas: number): string {
 
 function tempoEventoExtenso(n: number): string {
   const ext: Record<number, string> = {
-    1: "uma",
-    2: "duas",
-    3: "três",
-    4: "quatro",
-    5: "cinco",
-    6: "seis",
-    7: "sete",
-    8: "oito",
-    9: "nove",
-    10: "dez",
+    1: "uma", 2: "duas", 3: "três", 4: "quatro", 5: "cinco",
+    6: "seis", 7: "sete", 8: "oito", 9: "nove", 10: "dez",
   };
   const num = Math.max(1, Math.min(10, Math.round(n || 0)));
   return ext[num] ?? String(num);
@@ -146,14 +128,41 @@ function dataLimitePagamento(isoDate: string): string {
 
 export function substituirVariaveis(template: string, dados: ContratoData): string {
   const snapshot = dados.calculatorSnapshot;
+
   const entradaPercent =
-    snapshot?.entradaPercent ?? snapshot?.config?.entryPercent ?? (dados.valorTotal > 0 ? (dados.valorEntrada / dados.valorTotal) * 100 : 30);
-  const tempoEvento = Math.max(
+    snapshot?.entradaPercent ?? snapshot?.config?.entryPercent ??
+    (dados.valorTotal > 0 ? (dados.valorEntrada / dados.valorTotal) * 100 : 30);
+
+  const tempoEventoBase = Math.max(
     1,
     Math.round(snapshot?.tempoEvento ?? snapshot?.config?.tempoEvento ?? 4)
   );
+
+  const horaAdicional = (snapshot?.opcionais ?? []).find(
+    (o) => o && o.active && (
+      o.id === "hora_add" ||
+      o.id === "hora-adicional" ||
+      o.name?.toLowerCase().includes("hora")
+    )
+  );
+
+  const qtdHoras = horaAdicional != null
+    ? (horaAdicional as { qty?: number; quantidade?: number; value?: number; hours?: number }).qty ??
+      (horaAdicional as { quantidade?: number }).quantidade ??
+      (horaAdicional as { value?: number }).value ??
+      (horaAdicional as { hours?: number }).hours ??
+      1
+    : 0;
+
+  const tempoEvento = tempoEventoBase + (horaAdicional ? Number(qtdHoras) || 1 : 0);
+
+  const horaAdicionalLinha = horaAdicional
+    ? `\n    • Hora(s) Adicional(is) contratada(s): ${Number(qtdHoras) || 1}h além do período contratado;`
+    : "";
+
   const duracaoExtenso = tempoEventoExtenso(tempoEvento);
   const horarioFim = horarioMaisNHoras(dados.horarioEvento, tempoEvento);
+
   const rawMesa = snapshot?.mesaTamanho ?? snapshot?.config?.mesaTamanho;
   const mesaValor =
     rawMesa != null && String(rawMesa).trim() !== "" && !isNaN(Number(rawMesa))
@@ -163,36 +172,24 @@ export function substituirVariaveis(template: string, dados: ContratoData): stri
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   });
+
   const observacoesTexto = (snapshot?.observacoes ?? "")
     .trim()
-    .replace(/["""'']/g, "")   // remover aspas de qualquer tipo
-    .replace(/\)+\s*$/, "")    // remover parêntese solto no final
+    .replace(/["""'']/g, "")
+    .replace(/\)+\s*$/, "")
     .trim();
+
   const frutasAtivas = (snapshot?.frutas ?? []).filter((f) => f.active).map((f) => f.name);
   const frutasTexto =
     frutasAtivas.length > 0
       ? frutasAtivas.join(", ")
       : "Morango, Uva, Kiwi, Banana, Manga, Abacaxi, Melão e Mamão";
+
   const miniCascataAtiva = (snapshot?.opcionais ?? []).some(
     (o) => o && o.active && (o.id === "mini_cascata" || o.id === "mini-cascata")
   );
   const miniCascataLinha = miniCascataAtiva
     ? "    • 01 Mini Cascata com 1kg de chocolate branco;\n"
-    : "";
-
-  const horaAdicional = (snapshot?.opcionais ?? []).find(
-    (o) => o && o.active && (o.id === "hora_add" || o.id === "hora-adicional" || o.name?.toLowerCase().includes("hora"))
-  );
-  const qtdHoras =
-    horaAdicional != null
-      ? (horaAdicional as { qty?: number; quantidade?: number; value?: number; hours?: number }).qty ??
-        (horaAdicional as { quantidade?: number }).quantidade ??
-        (horaAdicional as { value?: number }).value ??
-        (horaAdicional as { hours?: number }).hours ??
-        1
-      : 1;
-  const horaAdicionalLinha = horaAdicional
-    ? `\n    • Hora(s) Adicional(is) contratada(s): ${Number(qtdHoras) || 1}h além do período contratado;`
     : "";
 
   const opcionaisAtivos = (snapshot?.opcionais ?? [])
@@ -214,7 +211,6 @@ export function substituirVariaveis(template: string, dados: ContratoData): stri
     .map((l) => l.replace(/^\s*[•\-]\s*/, "").trim())
     .filter(Boolean);
 
-  // Se houver observações, lista os itens; se não, gera 3 linhas em branco para preenchimento manual
   const observacoesLinha =
     observacoesLinhas.length > 0
       ? observacoesLinhas.map((l) => `    • ${l}`).join("\n")
@@ -230,9 +226,7 @@ export function substituirVariaveis(template: string, dados: ContratoData): stri
 
   const hoje = new Date();
   const dataContrato = formatDataBR(
-    `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(
-      hoje.getDate()
-    ).padStart(2, "0")}`
+    `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`
   );
 
   const replacements: Record<string, string> = {

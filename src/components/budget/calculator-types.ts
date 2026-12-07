@@ -50,10 +50,10 @@ export const DEFAULT_DESCARTAVEIS: Omit<LineItem, "quantity" | "quantityFromGues
 ];
 
 export const DEFAULT_OUTROS: Omit<LineItem, "quantity" | "quantityFromGuests">[] = [
-  { id: "marchemelow", label: "Marchemelow", enabled: true, unitPrice: 35, unit: "kg" },
+  { id: "marchemelow", label: "Marchemelow", enabled: true, unitPrice: 35, unit: "pc" },
   { id: "leite", label: "Leite Condensado", enabled: true, unitPrice: 12, unit: "un" },
   { id: "granulado", label: "Granulado", enabled: true, unitPrice: 8, unit: "kg" },
-  { id: "coco", label: "Coco Ralado", enabled: true, unitPrice: 5, unit: "kg" },
+  { id: "coco", label: "Coco Ralado", enabled: true, unitPrice: 5, unit: "pc" },
   { id: "oleo", label: "Óleo de Canola", enabled: true, unitPrice: 0, unit: "L" },
   { id: "cascao", label: "Cascão de Sorvete", enabled: true, unitPrice: 0, unit: "un" },
 ];

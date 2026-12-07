@@ -1,0 +1,35 @@
+# ChocoNick Fondue — Cursor Rules
+
+## Stack
+- Next.js 14 App Router
+- TypeScript strict
+- Supabase (client: @/lib/supabase/client, server: @/lib/supabase/server)
+- Tailwind CSS com variáveis CSS customizadas
+- Sonner para toasts
+
+## Regras obrigatórias
+- Todo componente com hooks DEVE ter "use client" na primeira linha
+- Nunca usar localStorage ou sessionStorage
+- Sempre usar createClient() de @/lib/supabase/client nos Client Components
+- Imports de tipos sempre com "import type"
+- Datas sempre no formato dd/MM/yyyy para exibição e yyyy-MM-dd para o banco
+
+## Estrutura — nunca alterar
+- /lib/supabase/ — não modificar
+- /types/database.ts — não modificar sem pedir confirmação
+- calculator-types.ts e initialItems.ts — não duplicar, sempre importar
+
+## Padrão de componentes
+- Componentes de UI ficam em /components
+- Nunca usar <form> — usar onClick/onChange
+- Estilos inline apenas para cores da marca (#5C3317, #C4A882, #ff6b2b, #F5E6D3)
+
+## Banco de dados
+- Tabela principal: events
+- Pagamentos: event_payments (campos: id, event_id, value, payment_date, type, notes)
+- Sempre incluir updated_at: new Date().toISOString() nos updates
+
+## Ao gerar código
+- Não reescrever o arquivo inteiro — apenas o trecho solicitado
+- Não mudar nomes de props ou tipos existentes
+- Sempre perguntar antes de criar nova tabela no Supabase
