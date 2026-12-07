@@ -77,8 +77,7 @@ Acesse [http://localhost:3000](http://localhost:3000). Cadastre-se; na primeira 
 
 ## Geração de PDF
 
-Orçamento e contrato são gerados em **HTML** e abertos em nova aba. O usuário pode usar “Imprimir” do navegador e “Salvar como PDF” para obter o PDF.  
-Para geração direta de PDF (arquivo .pdf), é possível integrar depois uma lib como `@react-pdf/renderer` ou um serviço de API.
+Orçamento e contrato são gerados como **PDF de verdade com jsPDF** (proposta e contrato) e baixados como arquivo .pdf. Também há uma versão em **HTML** nas rotas de PDF, aberta em nova aba, que o usuário pode imprimir ou salvar como PDF pelo navegador.
 
 ## Deploy na Vercel
 
