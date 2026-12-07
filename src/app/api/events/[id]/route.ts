@@ -61,9 +61,6 @@ export async function PATCH(
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // Log para debug
-    console.log("Evento confirmado e visível na agenda:", eventData);
-
     return NextResponse.json({ ok: true, confirmed: true, event: eventData });
   }
 

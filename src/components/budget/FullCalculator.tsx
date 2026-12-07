@@ -590,7 +590,6 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
 
   async function handleSave() {
     if (savingRef.current) return;
-    console.log("HANDLE SAVE INICIADO");
     savingRef.current = true;
     try {
       setSaving(true);
@@ -639,7 +638,6 @@ export default function FullCalculator({ initialData }: { initialData?: EditInit
           if (!clientErr && newClient) clientId = newClient.id;
         }
       }
-      console.log("SNAPSHOT OPCIONAIS:", JSON.stringify(buildCalculatorSnapshot().opcionais));
       const updatePayload = {
         client_id: clientId,
         distance_km: safe(distKm),
