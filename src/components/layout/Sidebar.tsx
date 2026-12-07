@@ -96,7 +96,7 @@ export function Sidebar() {
             );
           })}
         </nav>
-        {process.env.NEXT_PUBLIC_AUTO_LOGIN !== "true" && (
+        {!(process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_AUTO_LOGIN === "true") && (
           <div className="p-3 border-t border-border">
             <button
               type="button"

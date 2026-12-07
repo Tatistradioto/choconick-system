@@ -17,7 +17,8 @@ export default async function DashboardLayout({
     // Supabase não configurado ou indisponível; segue sem usuário
   }
   if (!user) {
-    if (process.env.NEXT_PUBLIC_AUTO_LOGIN === "true") {
+    // Auto-login só em desenvolvimento; em produção redireciona para /login.
+    if (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_AUTO_LOGIN === "true") {
       return <AutoLoginGate />;
     }
     redirect("/login");

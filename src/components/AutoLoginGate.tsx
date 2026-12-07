@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 /**
- * Login automático para uso local (1 usuário).
- * Se não houver sessão, entra com as credenciais de NEXT_PUBLIC_AUTO_LOGIN_*.
- * Se a conta não existir ainda, cria e entra.
- * Ligado por NEXT_PUBLIC_AUTO_LOGIN=true no .env.local.
+ * Login automático SOMENTE para uso local em desenvolvimento (1 usuário).
+ * ATENÇÃO: nunca configure NEXT_PUBLIC_AUTO_LOGIN_* na Vercel/produção:
+ * variáveis NEXT_PUBLIC_* vão para o código do navegador e qualquer
+ * visitante veria o e-mail e a senha. Em produção, use o login normal.
+ * Ligado somente com NODE_ENV=development + NEXT_PUBLIC_AUTO_LOGIN=true
+ * no .env.local. Não cria conta automaticamente: só tenta entrar.
  */
 export function AutoLoginGate() {
   const [msg, setMsg] = useState("Entrando…");
@@ -18,6 +20,15 @@ export function AutoLoginGate() {
     ran.current = true;
 
     (async () => {
+      // Auto-login só em desenvolvimento. Em produção, nunca entra aqui:
+      // o layout do dashboard redireciona para /login normal.
+      const autoLoginEnabled =
+        process.env.NODE_ENV === "development" &&
+        process.env.NEXT_PUBLIC_AUTO_LOGIN === "true";
+      if (!autoLoginEnabled) {
+        setMsg("Auto-login desativado. Faça login com seu e-mail e senha.");
+        return;
+      }
       const email = process.env.NEXT_PUBLIC_AUTO_LOGIN_EMAIL;
       const password = process.env.NEXT_PUBLIC_AUTO_LOGIN_PASSWORD;
       if (!email || !password) {
@@ -35,17 +46,6 @@ export function AutoLoginGate() {
 
       // 1) tenta entrar
       let { error } = await supabase.auth.signInWithPassword({ email, password });
-
-      // 2) se falhou, tenta criar a conta e entrar de novo
-      if (error) {
-        const { error: signUpErr } = await supabase.auth.signUp({ email, password });
-        const jaExiste = signUpErr && /registered|already|exists/i.test(signUpErr.message);
-        if (signUpErr && !jaExiste) {
-          setMsg("Não consegui criar a conta automaticamente: " + signUpErr.message);
-          return;
-        }
-        ({ error } = await supabase.auth.signInWithPassword({ email, password }));
-      }
 
       if (error) {
         setMsg(

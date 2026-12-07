@@ -14,7 +14,7 @@ export default function LoginPage() {
   const { supabase, error: configError } = useSupabaseClient();
 
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_AUTO_LOGIN === "true") {
+    if (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_AUTO_LOGIN === "true") {
       window.location.replace("/dashboard");
       return;
     }
