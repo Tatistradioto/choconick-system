@@ -916,17 +916,12 @@ export function BudgetListTable({ events }: { events: EventRow[] }) {
                                 onClick={async () => {
                                   if (!confirm("Excluir este pagamento?")) return;
                                   try {
-                                    const res = await fetch(`/api/partial-payments/${payment.id}`, {
+                                    const res = await fetch(`/api/events/${financialEvent.id}/payments/${payment.id}`, {
                                       method: "DELETE",
                                     });
                                     if (!res.ok) {
-                                      const { createClient } = await import("@/lib/supabase/client");
-                                      const supabase = createClient();
-                                      const { error } = await supabase
-                                        .from("event_payments")
-                                        .delete()
-                                        .eq("id", payment.id);
-                                      if (error) throw new Error(error.message || "Erro ao excluir lançamento");
+                                      const data = await res.json().catch(() => ({}));
+                                      throw new Error(data.error || "Erro ao excluir lançamento");
                                     }
                                     toast.success("Lançamento excluído.");
                                     await loadPartialPayments(financialEvent.id);
@@ -981,7 +976,7 @@ export function BudgetListTable({ events }: { events: EventRow[] }) {
                                   type="button"
                                   onClick={async () => {
                                     try {
-                                      const res = await fetch(`/api/partial-payments/${payment.id}`, {
+                                      const res = await fetch(`/api/events/${financialEvent.id}/payments/${payment.id}`, {
                                         method: "PATCH",
                                         headers: { "Content-Type": "application/json" },
                                         body: JSON.stringify({
@@ -991,17 +986,8 @@ export function BudgetListTable({ events }: { events: EventRow[] }) {
                                         }),
                                       });
                                       if (!res.ok) {
-                                        const { createClient } = await import("@/lib/supabase/client");
-                                        const supabase = createClient();
-                                        const { error } = await supabase
-                                          .from("event_payments")
-                                          .update({
-                                            value: parseFloat(editPaymentValue),
-                                            payment_date: editPaymentDate,
-                                            payment_method: editPaymentMethod,
-                                          })
-                                          .eq("id", payment.id);
-                                        if (error) throw new Error(error.message || "Erro ao editar lançamento");
+                                        const data = await res.json().catch(() => ({}));
+                                        throw new Error(data.error || "Erro ao editar lançamento");
                                       }
                                       setEditingPaymentId(null);
                                       await loadPartialPayments(financialEvent.id);
